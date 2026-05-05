@@ -1,0 +1,144 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // allow reading test path for connectivity check
+    match /test/{all=**} {
+      allow read: if true;
+    }
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: students
+    // Document ID: auto-generated
+    // Fields:
+    //   - name: string (required, 1-100 chars)
+    //   - studentCode: string (required, 1-20 chars)
+    //   - grade: string (required, 1-50 chars)
+    //   - createdAt: string (required, ISO 8601 format)
+    //
+    // Collection: attendance
+    // Document ID: auto-generated
+    // Fields:
+    //   - studentId: string (required, reference to student doc)
+    //   - studentName: string (required)
+    //   - studentCode: string (required)
+    //   - timestamp: string (required, ISO 8601 format)
+    //   - type: string (required, enum: ['in', 'out'])
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && 
+        ((exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', 'teacher') == 'admin') ||
+         request.auth.token.email == "tum2528v21@gmail.com");
+    }
+
+    function isTeacher() {
+      return isAuthenticated() && 
+        (!exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', 'teacher') == 'teacher');
+    }
+
+    function getManagedGrade() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid)) ? 
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('managedGrade', null) : null;
+    }
+
+    function isValidDateString(dateStr) {
+      return dateStr is string &&
+        dateStr.matches("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}.*Z?$");
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidStudent(data) {
+      return hasRequiredFields(['name', 'studentCode', 'grade', 'createdAt']) &&
+             hasOnlyAllowedFields(['name', 'studentCode', 'grade', 'createdAt']) &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 100 &&
+             data.studentCode is string && data.studentCode.size() > 0 && data.studentCode.size() <= 20 &&
+             data.grade is string && data.grade.size() > 0 && data.grade.size() <= 50 &&
+             isValidDateString(data.createdAt);
+    }
+
+    function isValidAttendance(data) {
+      return hasRequiredFields(['studentId', 'studentName', 'studentCode', 'timestamp', 'type', 'grade']) &&
+             hasOnlyAllowedFields(['studentId', 'studentName', 'studentCode', 'timestamp', 'type', 'grade', 'status']) &&
+             data.studentId is string &&
+             data.studentName is string &&
+             data.studentCode is string &&
+             data.grade is string &&
+             isValidDateString(data.timestamp) &&
+             data.type in ['in', 'out'] &&
+             (!('status' in data) || data.status in ['on-time', 'late']);
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /students/{studentId} {
+      // Admin can do everything.
+      // Teachers can read all, but only create/update students in their managed grade.
+      allow read: if isAuthenticated();
+      allow create: if isAdmin() || (isTeacher() && request.resource.data.grade == getManagedGrade() && isValidStudent(request.resource.data));
+      allow update: if isAdmin() || (isTeacher() && resource.data.grade == getManagedGrade() && request.resource.data.grade == getManagedGrade() && isValidStudent(request.resource.data));
+      allow delete: if isAdmin() || (isTeacher() && resource.data.grade == getManagedGrade());
+    }
+
+    match /attendance/{attendanceId} {
+      // Admin can do everything.
+      // Teachers can read all.
+      // Teachers can create attendance:
+      // - If they have a managedGrade, it must match.
+      // - If they DON'T have a managedGrade, they can create for any grade.
+      allow read: if isAuthenticated();
+      allow create: if isAdmin() || 
+                    (isTeacher() && 
+                     (getManagedGrade() == null || request.resource.data.grade == getManagedGrade()) && 
+                     isValidAttendance(request.resource.data));
+      
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+    }
+    
+    match /users/{userId} {
+      // Users can read their own profile.
+      // Admins can read all profiles.
+      // Users can create their own profile as 'teacher' (or 'admin' if they are the hardcoded admin).
+      // Only Admin can update roles.
+      allow read: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
+      allow create: if isAuthenticated() && request.auth.uid == userId && 
+                    (request.resource.data.role == 'teacher' || 
+                     (request.resource.data.role == 'admin' && request.auth.token.email == "tum2528v21@gmail.com"));
+      allow update, delete: if isAdmin();
+    }
+
+    match /settings/{settingId} {
+      // Only Admin can manage settings.
+      // Teachers can read settings (to get LINE config).
+      allow read: if isAuthenticated();
+      allow write: if isAdmin();
+    }
+  }
+}

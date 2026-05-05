@@ -1,0 +1,56 @@
+{
+  "entities": {
+    "Student": {
+      "title": "Student",
+      "description": "Information about a student",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Unique student ID" },
+        "name": { "type": "string", "description": "Full name of the student" },
+        "studentCode": { "type": "string", "description": "Official student identification code" },
+        "grade": { "type": "string", "description": "Grade or class level" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "When the student was added" }
+      },
+      "required": ["name", "studentCode", "grade"]
+    },
+    "Attendance": {
+      "title": "Attendance",
+      "description": "Record of student check-in/out",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "description": "Reference to the student" },
+        "studentName": { "type": "string", "description": "Name of the student at the time of check-in" },
+        "studentCode": { "type": "string", "description": "Code of the student at the time of check-in" },
+        "timestamp": { "type": "string", "format": "date-time", "description": "Time of check-in/out" },
+        "type": { "type": "string", "enum": ["in", "out"], "description": "Type of attendance" }
+      },
+      "required": ["studentId", "timestamp", "type"]
+    },
+    "User": {
+      "title": "User",
+      "description": "Information about a user (Teacher/Admin)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Unique user ID (UID)" },
+        "email": { "type": "string", "description": "Email address" },
+        "role": { "type": "string", "enum": ["admin", "teacher"], "description": "User role" },
+        "managedGrade": { "type": "string", "description": "Grade managed by the teacher (if role is teacher)" }
+      },
+      "required": ["email", "role"]
+    }
+  },
+  "firestore": {
+    "/students/{studentId}": {
+      "schema": "Student",
+      "description": "Collection of students"
+    },
+    "/attendance/{attendanceId}": {
+      "schema": "Attendance",
+      "description": "Collection of attendance records"
+    },
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "Collection of users and their roles"
+    }
+  }
+}
